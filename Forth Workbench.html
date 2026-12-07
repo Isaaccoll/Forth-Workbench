@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Forth Workbench</title>
+<style>
+:root{--bg:#eceee9;--pan:#f7f8f4;--line:#c9cdc4;--ink:#1c2430;--dim:#5d6877;--acc:#1f5fbf;--val:#a05a00;--err:#b3261e;--mono:'JetBrains Mono','Cascadia Code','SF Mono',Menlo,Consolas,monospace;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12171f;--pan:#181f2a;--line:#2a3544;--ink:#d8dee9;--dim:#7d8a9c;--acc:#7fb4ff;--val:#f0b45c;--err:#ff7b72;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12171f;--pan:#181f2a;--line:#2a3544;--ink:#d8dee9;--dim:#7d8a9c;--acc:#7fb4ff;--val:#f0b45c;--err:#ff7b72;color-scheme:dark}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 var(--mono);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--pan)}
+h1{font-size:15px;margin:0 10px 0 0;letter-spacing:.02em}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.go{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;min-height:0}
+.left{display:grid;grid-template-rows:minmax(0,3fr) minmax(0,2fr);min-height:0;border-right:1px solid var(--line)}
+#ed{width:100%;height:100%;box-sizing:border-box;resize:none;border:0;border-bottom:1px solid var(--line);background:var(--bg);padding:10px 12px;tab-size:2;white-space:pre}
+#ed::selection{background:var(--val);color:var(--bg)}
+.con{display:flex;flex-direction:column;min-height:0;background:var(--pan)}
+#out{flex:1;margin:0;padding:8px 12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.repl{display:flex;border-top:1px solid var(--line)}
+.repl span{padding:4px 0 4px 12px;color:var(--acc)}
+#in{flex:1;border:0;background:transparent;padding:4px 8px}
+aside{display:flex;flex-direction:column;min-height:0;overflow:auto;background:var(--pan)}
+aside h2{font-size:12px;font-weight:700;margin:0;padding:6px 12px 2px;color:var(--dim)}
+.stk{display:flex;flex-wrap:wrap;gap:4px;padding:2px 12px 8px;min-height:22px}
+.stk b{font-weight:400;border:1px solid var(--line);border-radius:3px;padding:0 6px;color:var(--val)}
+.stk b.top{border-color:var(--val);font-weight:700}.stk i{color:var(--dim)}
+.tabs{display:flex;gap:4px;padding:6px 12px 0;border-top:1px solid var(--line)}
+.tabs button{border-radius:4px 4px 0 0;border-bottom:0}.tabs button.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.pane{padding:8px 12px;overflow:auto;flex:1;min-height:120px}
+#flt{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:2px 6px;margin-bottom:6px}
+.w{display:inline-block;margin:0 4px 3px 0;padding:0 5px;border:1px solid var(--line);border-radius:3px;cursor:pointer;background:var(--bg)}
+.w.u{border-color:var(--acc);color:var(--acc)}
+#mem{white-space:pre;color:var(--dim)}
+footer{display:flex;gap:16px;padding:3px 12px;border-top:1px solid var(--line);background:var(--pan);color:var(--dim)}
+.err{color:var(--err)}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,3fr) minmax(0,2fr)}.left{border-right:0}}
+</style></head><body>
+<header>
+ <h1>Forth Workbench</h1>
+ <button class="go" id="run" title="Ctrl+Enter">Run</button>
+ <button id="step">Step</button>
+ <button id="stop" disabled>Stop</button>
+ <button id="reset">Reset</button>
+ <select id="ex" aria-label="Examples"><option value="">Examples</option></select>
+ <button id="open">Open</button><button id="save">Save</button>
+ <input type="file" id="file" accept=".fs,.fth,.4th,.txt" hidden>
+</header>
+<main>
+ <div class="left">
+  <textarea id="ed" spellcheck="false" aria-label="Source editor"></textarea>
+  <div class="con"><pre id="out"></pre>
+   <div class="repl"><span>&gt;</span><input id="in" spellcheck="false" autocomplete="off" placeholder="Type Forth here and press Enter" aria-label="Interactive input"></div></div>
+ </div>
+ <aside>
+  <h2>Data stack (top at right)</h2><div class="stk" id="stk"></div>
+  <h2>Return stack</h2><div class="stk" id="rstk"></div>
+  <div class="tabs"><button data-t="words" class="on">Words</button><button data-t="mem">Memory</button></div>
+  <div class="pane" id="p-words"><input id="flt" placeholder="Filter words" aria-label="Filter words"><div id="wl"></div></div>
+  <div class="pane" id="p-mem" hidden><div><label>Address <input id="ma" value="0100" size="6"></label></div><div id="mem"></div></div>
+ </aside>
+</main>
+<footer><span id="st">ready</span><span id="sc"></span><span id="bs"></span></footer>
+<script>
+const $=s=>document.querySelector(s);
+class Forth{
+ constructor(out){this.out=out;this.reset()}
+ reset(){
+  Object.assign(this,{S:[],R:[],F:[],dict:new Map(),mem:new DataView(new ArrayBuffer(1<<18)),here:0x100,state:0,cur:null,ctl:[],last:null,steps:0,xts:[],in:{s:'',p:0},tok:{s:0,e:0}});
+  this.mem.setInt32(8,10,true);this.prims();
+ }
+ pop(){if(!this.S.length)throw new Error('stack underflow');return this.S.pop()}
+ fmt(n,b=this.mem.getInt32(8,true)){return n.toString(b).toUpperCase()}
+ xt(w){if(w.xt===undefined){w.xt=this.xts.length;this.xts.push(w)}return w.xt}
+ word(){const I=this.in,s=I.s;let p=I.p;while(p<s.length&&s.charCodeAt(p)<=32)p++;if(p>=s.length){I.p=p;return null}const st=p;while(p<s.length&&s.charCodeAt(p)>32)p++;I.p=p;return{t:s.slice(st,p),start:st,end:p}}
+ parse(d){const I=this.in,s=I.s;if(s[I.p]===' ')I.p++;let e=s.indexOf(d,I.p);if(e<0)e=s.length;const r=s.slice(I.p,e);I.p=Math.min(e+1,s.length);return r}
+ num(t){const b=this.mem.getInt32(8,true);if(/^'.'$/.test(t))return t.charCodeAt(1);let s=t,neg=false;if(s[0]==='-'){neg=true;s=s.slice(1)}if(!s)return null;let v=0;for(const ch of s.toLowerCase()){const d=parseInt(ch,36);if(isNaN(d)||d>=b)return null;v=v*b+d}return(neg?-v:v)|0}
+ call(w){if(w.does){this.S.push(w.addr);this.F.push({c:w.does.c,i:w.does.i})}else if(w.fn)w.fn();else this.F.push({c:w.code,i:0})}
+ exec(){
+  this.steps++;const F=this.F,f=F[F.length-1];
+  if(F.length>4000)throw new Error('return stack overflow');
+  if(this.S.length>50000)throw new Error('data stack overflow');
+  if(f.i>=f.c.length){F.pop();return}
+  const ins=f.c[f.i++],S=this.S,R=this.R;
+  switch(ins.t){
+   case'w':this.call(ins.w);break;
+   case'lit':S.push(ins.v);break;
+   case'br':f.i=ins.a;break;
+   case'0br':if(!this.pop())f.i=ins.a;break;
+   case'do':{const i=this.pop(),l=this.pop();R.push(l,i);break}
+   case'qdo':{const i=this.pop(),l=this.pop();if(i===l)f.i=ins.a;else R.push(l,i);break}
+   case'leave':R.length-=2;f.i=ins.a;break;
+   case'loop':case'ploop':{const n=ins.t==='loop'?1:this.pop(),l=R[R.length-2],i=R[R.length-1],x=i-l,nx=x+n;
+     if((x<0)!==(nx<0))R.length-=2;else{R[R.length-1]=(i+n)|0;f.i=ins.a}break}
+   case'ds':this.out(ins.s);break;
+   case'does':{const fr=F.pop();this.last.does={c:fr.c,i:fr.i};break}
+   case'exit':F.pop();break;
+  }
+ }
+ *eval(src){
+  this.in={s:src,p:0};
+  try{
+   for(;;){
+    const t=this.word();if(!t)break;
+    this.tok={s:t.start,e:t.end};yield;
+    const key=t.t.toUpperCase(),w=this.dict.get(key);
+    if(w){
+     if(this.state&&!w.imm)this.cur.code.push({t:'w',w});
+     else{
+      if(!this.state&&w.co)throw new Error(key+' is compile-only');
+      const base=this.F.length;this.call(w);
+      while(this.F.length>base){this.exec();yield}
+     }
+    }else{
+     const n=this.num(t.t);if(n===null)throw new Error(t.t+' ?');
+     if(this.state)this.cur.code.push({t:'lit',v:n});else this.S.push(n);
+    }
+   }
+   this.out(this.state?' (compiling '+this.cur.name+')\n':' ok\n');
+  }catch(e){this.abort();this.out('\n'+e.message+'\n')}
+ }
+ abort(){this.S.length=0;this.R.length=0;this.F.length=0;this.state=0;this.cur=null;this.ctl=[]}
+ prims(){
+  const f=this,D=(n,fn,imm,co)=>f.dict.set(n,{name:n,fn,imm:!!imm,co:!!co}),C=(n,fn)=>D(n,fn,1,1);
+  const p=()=>f.pop(),u=x=>f.S.push(x|0),m=f.mem;
+  const A=(a,n)=>{if(a<0||a+n>m.byteLength)throw new Error('bad address '+a);return a};
+  const bin=(n,g)=>D(n,()=>{const b=p(),a=p();u(g(a,b))}),un=(n,g)=>D(n,()=>u(g(p())));
+  const code=()=>{if(!f.cur)throw new Error('not compiling');return f.cur.code};
+  const pc=k=>{const x=f.ctl.pop();if(!x||x.k!==k)throw new Error('control structure mismatch');return x};
+  const nz=b=>{if(!b)throw new Error('division by zero');return b};
+  bin('+',(a,b)=>a+b);bin('-',(a,b)=>a-b);bin('*',Math.imul);bin('/',(a,b)=>a/nz(b)|0);bin('MOD',(a,b)=>a%nz(b));
+  D('/MOD',()=>{const b=nz(p()),a=p();u(a%b);u(a/b|0)});
+  D('*/',()=>{const c=nz(p()),b=p(),a=p();u(Math.trunc(a*b/c))});
+  bin('AND',(a,b)=>a&b);bin('OR',(a,b)=>a|b);bin('XOR',(a,b)=>a^b);bin('LSHIFT',(a,b)=>a<<b);bin('RSHIFT',(a,b)=>a>>>b);
+  bin('MIN',Math.min);bin('MAX',Math.max);
+  bin('=',(a,b)=>-(a===b));bin('<>',(a,b)=>-(a!==b));bin('<',(a,b)=>-(a<b));bin('>',(a,b)=>-(a>b));bin('<=',(a,b)=>-(a<=b));bin('>=',(a,b)=>-(a>=b));bin('U<',(a,b)=>-((a>>>0)<(b>>>0)));
+  un('NEGATE',a=>-a);un('ABS',Math.abs);un('1+',a=>a+1);un('1-',a=>a-1);un('2*',a=>a*2);un('2/',a=>a>>1);un('INVERT',a=>~a);
+  un('0=',a=>-(a===0));un('0<',a=>-(a<0));un('0>',a=>-(a>0));un('CELLS',a=>a*4);un('CELL+',a=>a+4);un('CHARS',a=>a);un('RANDOM',a=>Math.floor(Math.random()*nz(a)));
+  D('TRUE',()=>u(-1));D('FALSE',()=>u(0));
+  D('DUP',()=>{const a=p();u(a);u(a)});D('DROP',()=>{p()});D('SWAP',()=>{const b=p(),a=p();u(b);u(a)});
+  D('OVER',()=>{const b=p(),a=p();u(a);u(b);u(a)});D('ROT',()=>{const c=p(),b=p(),a=p();u(b);u(c);u(a)});
+  D('-ROT',()=>{const c=p(),b=p(),a=p();u(c);u(a);u(b)});D('NIP',()=>{const b=p();p();u(b)});D('TUCK',()=>{const b=p(),a=p();u(b);u(a);u(b)});
+  D('2DUP',()=>{const b=p(),a=p();u(a);u(b);u(a);u(b)});D('2DROP',()=>{p();p()});
+  D('2SWAP',()=>{const d=p(),c=p(),b=p(),a=p();u(c);u(d);u(a);u(b)});D('2OVER',()=>{const d=p(),c=p(),b=p(),a=p();u(a);u(b);u(c);u(d);u(a);u(b)});
+  D('?DUP',()=>{const a=p();u(a);if(a)u(a)});D('DEPTH',()=>u(f.S.length));
+  D('PICK',()=>{const n=p();if(n<0||n>=f.S.length)throw new Error('stack underflow');u(f.S[f.S.length-1-n])});
+  D('>R',()=>f.R.push(p()));D('R>',()=>u(f.R.pop()));D('R@',()=>u(f.R[f.R.length-1]));
+  D('I',()=>u(f.R[f.R.length-1]));D('J',()=>u(f.R[f.R.length-3]));D('UNLOOP',()=>{f.R.length-=2});
+  D('@',()=>u(m.getInt32(A(p(),4),true)));D('!',()=>{const a=A(p(),4);m.setInt32(a,p(),true)});
+  D('C@',()=>u(m.getUint8(A(p(),1))));D('C!',()=>{const a=A(p(),1);m.setUint8(a,p())});
+  D('+!',()=>{const a=A(p(),4),v=p();m.setInt32(a,m.getInt32(a,true)+v,true)});
+  D(',',()=>{m.setInt32(A(f.here,4),p(),true);f.here+=4});D('C,',()=>{m.setUint8(A(f.here,1),p());f.here++});
+  D('HERE',()=>u(f.here));D('ALLOT',()=>{f.here+=p()});D('BASE',()=>u(8));
+  D('FILL',()=>{const c=p(),n=p(),a=A(p(),n);for(let i=0;i<n;i++)m.setUint8(a+i,c)});
+  D('ERASE',()=>{const n=p(),a=A(p(),n);for(let i=0;i<n;i++)m.setUint8(a+i,0)});
+  D('HEX',()=>m.setInt32(8,16,true));D('DECIMAL',()=>m.setInt32(8,10,true));D('BINARY',()=>m.setInt32(8,2,true));
+  D('.',()=>f.out(f.fmt(p())+' '));D('U.',()=>f.out(f.fmt(p()>>>0)+' '));D('?',()=>f.out(f.fmt(m.getInt32(A(p(),4),true))+' '));
+  D('.S',()=>f.out('<'+f.S.length+'> '+f.S.map(v=>f.fmt(v)).join(' ')+' '));
+  D('CR',()=>f.out('\n'));D('EMIT',()=>f.out(String.fromCharCode(p())));D('SPACE',()=>f.out(' '));D('SPACES',()=>f.out(' '.repeat(Math.max(0,p()))));
+  D('TYPE',()=>{const n=p(),a=A(p(),n);let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(m.getUint8(a+i));f.out(s)});
+  D('WORDS',()=>f.out([...f.dict.keys()].join(' ')+'\n'));
+  D('DUMP',()=>{const n=p(),a=A(p(),n);let s='';for(let i=0;i<n;i+=16){let h='',t='';for(let j=i;j<Math.min(n,i+16);j++){const b=m.getUint8(a+j);h+=b.toString(16).padStart(2,'0')+' ';t+=b>31&&b<127?String.fromCharCode(b):'.'}s+=(a+i).toString(16).padStart(4,'0')+'  '+h.padEnd(48)+t+'\n'}f.out(s)});
+  D('EXECUTE',()=>{const w=f.xts[p()];if(!w)throw new Error('bad execution token');f.call(w)});
+  D("'",()=>{const t=f.word(),w=t&&f.dict.get(t.t.toUpperCase());if(!w)throw new Error((t?t.t:'')+' ?');u(f.xt(w))});
+  C("[']",()=>{const t=f.word(),w=t&&f.dict.get(t.t.toUpperCase());if(!w)throw new Error((t?t.t:'')+' ?');code().push({t:'lit',v:f.xt(w)})});
+  D('CHAR',()=>{const t=f.word();if(!t)throw new Error('missing char');u(t.t.charCodeAt(0))});
+  C('[CHAR]',()=>{const t=f.word();if(!t)throw new Error('missing char');code().push({t:'lit',v:t.t.charCodeAt(0)})});
+  D('LITERAL',()=>code().push({t:'lit',v:p()}),1,1);D('[',()=>{f.state=0},1);D(']',()=>{f.state=1});
+  D('(',()=>{f.parse(')')},1);D('\\',()=>{f.parse('\n')},1);D('.(',()=>f.out(f.parse(')')),1);
+  D('."',()=>{const s=f.parse('"');if(f.state)code().push({t:'ds',s});else f.out(s)},1);
+  D('S"',()=>{const s=f.parse('"'),a=f.here;for(let i=0;i<s.length;i++)m.setUint8(A(f.here++,1),s.charCodeAt(i)&255);
+   if(f.state){code().push({t:'lit',v:a},{t:'lit',v:s.length})}else{u(a);u(s.length)}},1);
+  D(':',()=>{const t=f.word();if(!t)throw new Error('missing name');f.cur={name:t.t.toUpperCase(),code:[]};f.state=1;f.ctl=[]});
+  C(';',()=>{code().push({t:'exit'});if(f.ctl.length)throw new Error('unbalanced control structure');f.dict.set(f.cur.name,f.cur);f.last=f.cur;f.cur=null;f.state=0});
+  C('RECURSE',()=>code().push({t:'w',w:f.cur}));C('EXIT',()=>code().push({t:'exit'}));
+  D('IMMEDIATE',()=>{if(f.last)f.last.imm=true});
+  const mk=n=>{const t=f.word();if(!t)throw new Error('missing name');const w={name:t.t.toUpperCase(),addr:f.here,fn(){u(this.addr)}};f.dict.set(w.name,w);f.last=w;return w};
+  D('CREATE',()=>{mk()});D('VARIABLE',()=>{mk();f.here+=4});
+  D('CONSTANT',()=>{const v=p(),t=f.word();if(!t)throw new Error('missing name');const w={name:t.t.toUpperCase(),fn:()=>u(v)};f.dict.set(w.name,w);f.last=w});
+  C('DOES>',()=>code().push({t:'does'}));
+  C('IF',()=>{const ins={t:'0br',a:0};code().push(ins);f.ctl.push({k:'if',ins})});
+  C('ELSE',()=>{const x=pc('if'),ins={t:'br',a:0};code().push(ins);x.ins.a=code().length;f.ctl.push({k:'if',ins})});
+  C('THEN',()=>{pc('if').ins.a=code().length});
+  C('BEGIN',()=>f.ctl.push({k:'begin',a:code().length}));
+  C('UNTIL',()=>{code().push({t:'0br',a:pc('begin').a})});C('AGAIN',()=>{code().push({t:'br',a:pc('begin').a})});
+  C('WHILE',()=>{const ins={t:'0br',a:0};code().push(ins);f.ctl.push({k:'while',ins})});
+  C('REPEAT',()=>{const w=pc('while'),b=pc('begin');code().push({t:'br',a:b.a});w.ins.a=code().length});
+  C('DO',()=>{code().push({t:'do'});f.ctl.push({k:'do',a:code().length,lv:[]})});
+  C('?DO',()=>{const ins={t:'qdo',a:0};code().push(ins);f.ctl.push({k:'do',a:code().length,lv:[ins]})});
+  C('LEAVE',()=>{for(let i=f.ctl.length-1;i>=0;i--)if(f.ctl[i].k==='do'){const ins={t:'leave',a:0};code().push(ins);f.ctl[i].lv.push(ins);return}throw new Error('LEAVE outside DO')});
+  const end=t=>()=>{const x=pc('do');code().push({t,a:x.a});x.lv.forEach(i=>i.a=code().length)};
+  C('LOOP',end('loop'));C('+LOOP',end('ploop'));
+ }
+}
+const EX={
+'Hello, words':`: GREET ." Hello, Forth!" CR ;
+GREET
+: SQUARE DUP * ;
+7 SQUARE . CR`,
+'Fibonacci':`: FIB ( n -- ) 0 1 ROT 0 DO OVER . SWAP OVER + LOOP 2DROP ;
+15 FIB CR`,
+'Factorial (recursion)':`: FACT ( n -- n! ) DUP 1 > IF DUP 1- RECURSE * THEN ;
+10 FACT . CR`,
+'Primes':`: PRIME? ( n -- f )
+  DUP 2 < IF DROP FALSE EXIT THEN
+  TRUE SWAP ( flag n )
+  DUP 2 ?DO
+    DUP I MOD 0= IF SWAP DROP FALSE SWAP LEAVE THEN
+  LOOP DROP ;
+: PRIMES ( n -- ) 2 ?DO I PRIME? IF I . THEN LOOP CR ;
+60 PRIMES`,
+'FizzBuzz':`: FIZZBUZZ ( n -- ) 1+ 1 DO
+  I 15 MOD 0= IF ." FizzBuzz" ELSE
+  I 3 MOD 0= IF ." Fizz" ELSE
+  I 5 MOD 0= IF ." Buzz" ELSE I . THEN THEN THEN SPACE
+LOOP CR ;
+20 FIZZBUZZ`,
+'Arrays (CREATE DOES>)':`: ARRAY ( n -- ) CREATE CELLS ALLOT DOES> SWAP CELLS + ;
+10 ARRAY SQUARES
+: FILL-SQ 10 0 DO I I * I SQUARES ! LOOP ;
+: SHOW-SQ 10 0 DO I SQUARES @ . LOOP CR ;
+FILL-SQ SHOW-SQ`,
+'Stars triangle':`: STARS ( n -- ) 0 ?DO 42 EMIT LOOP ;
+: TRI ( n -- ) 1+ 1 DO I STARS CR LOOP ;
+6 TRI`,
+'Variables and loops':`VARIABLE TOTAL
+: SUM-TO ( n -- ) 0 TOTAL ! 1+ 1 DO I TOTAL +! LOOP TOTAL @ . CR ;
+100 SUM-TO
+HEX FF . DECIMAL
+S" Forth!" TYPE CR`};
+const out=$('#out'),ed=$('#ed'),inp=$('#in');let buf='',gen=null,timer=0,tab='words',hist=[],hi=0;
+const forth=new Forth(s=>{buf+=s});
+const flush=()=>{if(buf){out.textContent+=buf;buf='';if(out.textContent.length>2e5)out.textContent=out.textContent.slice(-1e5);out.scrollTop=out.scrollHeight}};
+const exSel=$('#ex');Object.keys(EX).forEach(k=>exSel.add(new Option(k,k)));
+ed.value=EX['Hello, words'];
+function chips(el,a){el.innerHTML=a.length?a.map((v,i)=>`<b class="${i==a.length-1?'top':''}" title="${v}">${forth.fmt(v)}</b>`).join(''):'<i>empty</i>'}
+function words(){const q=$('#flt').value.trim().toUpperCase();const ws=[...forth.dict.values()].filter(w=>w.name.includes(q));ws.sort((a,b)=>(!!b.code-!!a.code)||0);
+ $('#wl').innerHTML=ws.map(w=>`<span class="w${w.code||w.addr!==undefined?' u':''}" data-w="${w.name}">${w.name.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</span>`).join('')}
+function memv(){let a=parseInt($('#ma').value,16);if(isNaN(a)||a<0)a=0x100;a&=~15;let s='';for(let r=0;r<16&&a+r*16<forth.mem.byteLength;r++){const b=a+r*16;let h='',t='';for(let j=0;j<16;j++){const v=forth.mem.getUint8(b+j);h+=v.toString(16).padStart(2,'0')+' ';t+=v>31&&v<127?String.fromCharCode(v):'.'}
+ s+=b.toString(16).padStart(4,'0')+' '+h+t+'\n'}$('#mem').textContent=s+'\nHERE = '+forth.here.toString(16)}
+function view(){flush();chips($('#stk'),forth.S);chips($('#rstk'),forth.R);
+ if(tab==='mem')memv();
+ const st=forth.state?'compiling '+forth.cur.name:gen?'running':'ready';
+ $('#st').textContent=st;$('#sc').textContent=forth.steps+' steps';$('#bs').textContent='base '+forth.mem.getInt32(8,true);
+ $('#stop').disabled=!gen}
+function finish(){gen=null;clearTimeout(timer);view();words()}
+function drive(){clearTimeout(timer);const tick=()=>{if(!gen)return;const t=performance.now();
+  while(performance.now()-t<14){for(let i=0;i<3000;i++){if(gen.next().done){finish();return}}}
+  view();timer=setTimeout(tick)};tick();view()}
+$('#run').onclick=()=>{if(!gen)gen=forth.eval(ed.value);drive()};
+$('#step').onclick=()=>{if(!gen)gen=forth.eval(ed.value);clearTimeout(timer);
+ if(gen.next().done){finish();return}
+ ed.focus();ed.setSelectionRange(forth.tok.s,forth.tok.e);view()};
+$('#stop').onclick=()=>{gen=null;clearTimeout(timer);forth.abort();forth.out('\n(stopped)\n');view()};
+$('#reset').onclick=()=>{gen=null;clearTimeout(timer);forth.reset();buf='';out.textContent='';view();words()};
+exSel.onchange=()=>{if(EX[exSel.value])ed.value=EX[exSel.value];exSel.value=''};
+$('#open').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{const r=e.target.files[0];if(r)r.text().then(t=>{ed.value=t});e.target.value=''};
+$('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ed.value],{type:'text/plain'}));a.download='program.fs';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+ed.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();$('#run').click()}});
+inp.addEventListener('keydown',e=>{
+ if(e.key==='Enter'){const l=inp.value;if(!l.trim())return;if(gen){forth.out('busy: stop the running program first\n');view();return}
+  hist.push(l);hi=hist.length;inp.value='';forth.out('> '+l+'\n');gen=forth.eval(l);drive()}
+ else if(e.key==='ArrowUp'&&hi>0){inp.value=hist[--hi];e.preventDefault()}
+ else if(e.key==='ArrowDown'){inp.value=hist[++hi]||'';hi=Math.min(hi,hist.length)}});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+ $('#p-words').hidden=tab!=='words';$('#p-mem').hidden=tab!=='mem';view()});
+$('#flt').oninput=words;$('#ma').oninput=memv;
+$('#wl').onclick=e=>{const w=e.target.dataset&&e.target.dataset.w;if(w){inp.value+=(inp.value&&!inp.value.endsWith(' ')?' ':'')+w+' ';inp.focus()}};
+view();words();
+</script></body></html>
